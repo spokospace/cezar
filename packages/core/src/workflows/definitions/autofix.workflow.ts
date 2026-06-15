@@ -398,7 +398,7 @@ const openPrStep: WorkflowStep<AutofixBlackboard> = {
     const v = ctx.blackboard.verdict;
     if (!rc || !fr || !v) return null;
     return {
-      heading: '🤖 Cezar autofix summary',
+      heading: '🤖 Koda autofix summary',
       body: `**Root cause:** ${rc.summary}\n\n${rc.hypothesis}\n\n**Approach:** ${fr.approach}\n\n**Automated review:** \`${v.verdict}\` — ${v.summary}\n\nThis is a draft PR — a human reviewer must confirm correctness before it merges.`,
     };
   },

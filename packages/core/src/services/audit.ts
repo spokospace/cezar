@@ -39,14 +39,14 @@ export function withAuditFooter(body: string, actionsOrMeta: string[] | AuditFoo
   if (Array.isArray(actionsOrMeta)) {
     const timestamp = new Date().toISOString();
     const actionList = actionsOrMeta.map(a => `- ${a}`).join('\n');
-    return `${body}\n\n---\n🤖 **CEZAR update** — ${timestamp}\n\n${actionList}`;
+    return `${body}\n\n---\n🤖 **KODA update** — ${timestamp}\n\n${actionList}`;
   }
   return `${body}\n\n---\n${renderMetaLine(actionsOrMeta)}`;
 }
 
 function renderMetaLine(meta: AuditFooterMeta): string {
   const ts = meta.timestamp ?? new Date().toISOString();
-  const parts: string[] = ['Cezar'];
+  const parts: string[] = ['Koda'];
   if (meta.actionName) parts.push(meta.actionName);
   if (meta.triggeredBy) parts.push(meta.triggeredBy);
   if (meta.model) parts.push(meta.model);

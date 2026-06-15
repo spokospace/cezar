@@ -15,7 +15,7 @@ export interface BuildAutoCommentArgs {
  * Builds the auto-comment body the action runner posts on the target after a
  * successful run. Minimal by design — one summary line, one line per applied
  * effect, a one-line provenance footer. The footer carries the stable
- * `Cezar · <action>` tag that `actionPreviouslyCommented` dedupes on.
+ * `Koda · <action>` tag that `actionPreviouslyCommented` dedupes on.
  * Kept side-effect-free so the unit test can exercise the formatting.
  */
 export function buildAutoCommentBody(args: BuildAutoCommentArgs): string {
@@ -63,12 +63,12 @@ export function actionAlreadyCommented(
 
 /**
  * The stable per-action tag embedded in every auto-comment's footer
- * (`🤖 *Cezar · <name> · …*`). Used to dedupe against a prior run's comment
+ * (`🤖 *Koda · <name> · …*`). Used to dedupe against a prior run's comment
  * so re-running an action on an edited issue doesn't re-post the same
  * auto-comment. Comments from the pre-minimal format carried the same tag.
  */
 export function autoCommentTag(actionName: string): string {
-  return `Cezar · ${actionName}`;
+  return `Koda · ${actionName}`;
 }
 
 /**

@@ -100,7 +100,7 @@ services:
       # Host 3333 → container 3000. Dokploy/Traefik routes to the container
       # over the Docker network, so this bind is purely for debug
       # (`curl 127.0.0.1:3333/api/health` on the host).
-      - "127.0.0.1:3333:3000"
+      - "3333:3000"
     networks:
       - cezar
 
@@ -301,7 +301,7 @@ services:
     ports:
       # Debug-only host bind. Dokploy/Traefik routes to port 8000 over the
       # Docker network for the supabase.<yourdomain> domain.
-      - "127.0.0.1:54321:8000"
+      - "54321:8000"
     networks:
       - cezar
 

@@ -115,6 +115,11 @@ services:
     environment:
       CEZAR_RUNNER_URL: ${CEZAR_RUNNER_URL:-http://gui:3000}
       CEZAR_RUNNER_TOKEN: ${CEZAR_RUNNER_TOKEN}
+      # The default CEZAR_RUNNER_URL is the in-network `http://gui:3000` — that
+      # traffic never leaves the Docker bridge, so sending the runner token over
+      # http here is safe. Override to "0" only if you point the runner at a
+      # remote https:// URL and want the insecure-transport guard re-armed.
+      CEZAR_RUNNER_ALLOW_INSECURE: ${CEZAR_RUNNER_ALLOW_INSECURE:-1}
     command:
       - "start"
       - "--kind"

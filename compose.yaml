@@ -119,6 +119,8 @@ services:
       # traffic never leaves the Docker bridge, so sending the runner token over
       # http here is safe. Override to "0" only if you point the runner at a
       # remote https:// URL and want the insecure-transport guard re-armed.
+      CEZAR_RUNNER_INHERIT_HOST_GITHUB: "1"        #
+      GITHUB_TOKEN: ${GITHUB_TOKEN}                #
       CEZAR_RUNNER_ALLOW_INSECURE: ${CEZAR_RUNNER_ALLOW_INSECURE:-1}
     command:
       - "start"

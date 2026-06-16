@@ -129,7 +129,7 @@ services:
       - "--backends"
       - "claude-cli,codex-cli"
       - "--concurrency"
-      - "1"
+      - "2"
     volumes:
       # Persists `~/.claude` and `~/.codex` so the one-time interactive
       # login survives container restarts and rebuilds.

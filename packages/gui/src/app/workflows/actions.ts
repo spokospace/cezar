@@ -390,21 +390,17 @@ export async function syncFlowToTemplate(flowId: string): Promise<ActionResult> 
   const template = findTemplateForFlow({ templateId: flow.template_id, name: flow.name });
   if (!template) return { ok: false, error: 'no matching template to sync from' };
 
+  // Re-apply through upsertFlow so the auth guard, update, and revalidation stay
+  // single-sourced. `paused` is omitted → preserved; name is kept as-is.
   const built = template.build();
-  const { error } = await supabase
-    .from('flows')
-    .update({
-      steps: built.steps as unknown as Database['public']['Tables']['flows']['Update']['steps'],
-      triggers: built.triggers as unknown as Database['public']['Tables']['flows']['Update']['triggers'],
-      template_id: template.id,
-      template_version: template.version,
-      updated_at: new Date().toISOString(),
-    })
-    .eq('id', flowId)
-    .eq('workspace_id', workspace.id);
-  if (error) return { ok: false, error: error.message };
-  revalidatePath('/workflows');
-  return { ok: true };
+  return upsertFlow({
+    id: flowId,
+    name: flow.name,
+    steps: built.steps,
+    triggers: built.triggers,
+    templateId: template.id,
+    templateVersion: template.version,
+  });
 }
 
 export async function runFlowOnIssue(params: {

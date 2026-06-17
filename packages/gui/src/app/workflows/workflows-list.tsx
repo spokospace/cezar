@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { WorkspaceRole } from '@/lib/supabase/types';
 import { deleteFlow, listFlows, setFlowPaused, syncFlowToTemplate, upsertFlow, type FlowSummary } from './actions';
-import { FLOW_TEMPLATES, flowTemplateStatus, type FlowTemplate } from './templates';
+import { FLOW_TEMPLATES, displayTemplateVersions, flowTemplateStatus, type FlowTemplate } from './templates';
 import {
   PauseToggle,
   StatusBadge,
@@ -13,6 +13,7 @@ import {
   formatTokens,
   historyDotClass,
 } from './flow-card';
+import { RefreshIcon } from '@/components/icons';
 import { PageContainer } from '@/components/ui/page-container';
 import { Sheet } from '@/components/ui/sheet';
 import { cn } from '@/components/ui/cn';
@@ -85,7 +86,7 @@ export function WorkflowsList({ workspaceName, workspaceRole, initialFlows }: Pr
 
   const sync = async (flow: FlowSummary) => {
     const status = flowTemplateStatus(flow);
-    const versions = status ? ` (v${status.installed || 1} → v${status.current})` : '';
+    const versions = status ? ` (${displayTemplateVersions(status)})` : '';
     if (
       !confirm(
         `Sync "${flow.name}" to its template${versions}?\n\n` +
@@ -183,7 +184,7 @@ function WorkflowListItem({
                   tmpl.outdated ? 'bg-sky-500/15 text-sky-300' : 'bg-bg-subtle text-fg-muted',
                 )}
               >
-                {tmpl.outdated ? `v${tmpl.installed || 1} → v${tmpl.current} update` : `v${tmpl.current}`}
+                {tmpl.outdated ? `${displayTemplateVersions(tmpl)} update` : `v${tmpl.current}`}
               </span>
             )}
           </div>
@@ -202,7 +203,7 @@ function WorkflowListItem({
                 title={`Sync to template v${tmpl.current} (overwrites steps + triggers)`}
                 className="inline-flex h-9 items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
               >
-                <SyncIcon />
+                <RefreshIcon width={13} height={13} />
                 Sync
               </button>
             )}
@@ -359,14 +360,6 @@ function TrashIcon() {
   return (
     <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
       <path d="M3 6h18M8 6V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2M19 6l-1 14a2 2 0 0 1-2 2H8a2 2 0 0 1-2-2L5 6" />
-    </svg>
-  );
-}
-
-function SyncIcon() {
-  return (
-    <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
-      <path d="M21 2v6h-6M3 22v-6h6M3 12a9 9 0 0 1 15-6.7L21 8M21 12a9 9 0 0 1-15 6.7L3 16" />
     </svg>
   );
 }

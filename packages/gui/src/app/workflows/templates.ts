@@ -596,12 +596,24 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
  * before provenance existed still surface a version badge + Sync (the id gets
  * pinned on the first Sync).
  */
+// Precomputed once at module load so the name-match fallback below never rebuilds
+// every template's step arrays on each call (findTemplateForFlow runs per flow on
+// every /workflows render). First definition wins, matching the old `.find` order.
+const TEMPLATE_BY_BUILT_NAME: Map<string, FlowTemplate> = (() => {
+  const m = new Map<string, FlowTemplate>();
+  for (const t of FLOW_TEMPLATES) {
+    const name = t.build().name;
+    if (!m.has(name)) m.set(name, t);
+  }
+  return m;
+})();
+
 export function findTemplateForFlow(flow: { templateId?: string | null; name: string }): FlowTemplate | undefined {
   if (flow.templateId) {
     const byId = FLOW_TEMPLATES.find((t) => t.id === flow.templateId);
     if (byId) return byId;
   }
-  return FLOW_TEMPLATES.find((t) => t.build().name === flow.name);
+  return TEMPLATE_BY_BUILT_NAME.get(flow.name);
 }
 
 export interface FlowTemplateStatus {
@@ -624,4 +636,13 @@ export function flowTemplateStatus(flow: {
   if (!template) return null;
   const installed = flow.templateVersion ?? 0;
   return { template, current: template.version, installed, outdated: template.version > installed };
+}
+
+/**
+ * User-facing version range for the badge + Sync confirm. Pre-provenance flows
+ * (installed 0) are shown as baseline `v1` — the single place that "null means
+ * v1" convention lives, so badge text and the confirm dialog can't drift apart.
+ */
+export function displayTemplateVersions(status: FlowTemplateStatus): string {
+  return `v${status.installed || 1} → v${status.current}`;
 }

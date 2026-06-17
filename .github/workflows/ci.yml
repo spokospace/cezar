@@ -83,9 +83,26 @@ jobs:
           VPS_PORT: ${{ secrets.VPS_PORT || '22' }}
         run: |
           set -euo pipefail
+
+          # Fail fast with a clear message if any secret is missing/empty.
+          : "${VPS_HOST:?VPS_HOST secret is missing or empty}"
+          : "${VPS_USER:?VPS_USER secret is missing or empty}"
+          : "${VPS_PATH:?VPS_PATH secret is missing or empty}"
+          if [ -z "${SSH_KEY:-}" ]; then echo "::error::VPS_SSH_KEY secret is missing or empty"; exit 1; fi
+
           mkdir -p ~/.ssh
-          echo "$SSH_KEY" > ~/.ssh/deploy_key
+          # printf (not echo) preserves the key's trailing newline and exact bytes.
+          printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
-          ssh-keyscan -p "$VPS_PORT" "$VPS_HOST" >> ~/.ssh/known_hosts 2>/dev/null
-          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" "$VPS_USER@$VPS_HOST" \
+
+          echo "Scanning host key for $VPS_HOST:$VPS_PORT ..."
+          ssh-keyscan -p "$VPS_PORT" "$VPS_HOST" >> ~/.ssh/known_hosts
+          echo "known_hosts lines: $(wc -l < ~/.ssh/known_hosts)"
+
+          echo "Connecting to $VPS_USER@$VPS_HOST:$VPS_PORT ..."
+          # BatchMode=yes => never prompt for a passphrase/password; fail loudly
+          # instead of hanging (a passphrase-protected key errors out here).
+          ssh -i ~/.ssh/deploy_key -p "$VPS_PORT" \
+            -o BatchMode=yes -o StrictHostKeyChecking=accept-new \
+            "$VPS_USER@$VPS_HOST" \
             "set -euo pipefail; cd '$VPS_PATH' && git pull --ff-only && docker compose up -d --build && docker image prune -f"

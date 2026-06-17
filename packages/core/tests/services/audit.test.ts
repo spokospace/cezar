@@ -47,7 +47,7 @@ describe('audit', () => {
 
       // Footer is appended after separator
       expect(result).toContain('---');
-      expect(result).toContain('**CEZAR update**');
+      expect(result).toContain('**KODA update**');
       expect(result).toContain('2026-03-15T10:30:00.000Z');
       expect(result).toContain('- Requested missing information: reproduction steps, OS');
       expect(result).toContain('- Added `needs-info` label');

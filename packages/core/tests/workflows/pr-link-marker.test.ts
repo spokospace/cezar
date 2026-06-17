@@ -22,7 +22,7 @@ describe('formatMarkerComment / parseMarkerComment', () => {
     const body = formatMarkerComment(data);
     expect(body).toContain(`<!-- ${PR_LINK_MARKER_TAG}`);
     expect(body).toContain('pr_number: 2050');
-    expect(body).toContain('🤖 Cezar opened **[PR #2050](https://github.com/o/r/pull/2050)**');
+    expect(body).toContain('🤖 Koda opened **[PR #2050](https://github.com/o/r/pull/2050)**');
     expect(body).toContain('Status: `changes-requested`');
 
     const parsed = parseMarkerComment(body);
@@ -69,7 +69,7 @@ describe('formatMarkerComment / parseMarkerComment', () => {
       'pr_state: open',
       '-->',
       '',
-      '🤖 Cezar opened **[PR #7](https://example.test/pr/7)**',
+      '🤖 Koda opened **[PR #7](https://example.test/pr/7)**',
     ].join('\n');
     const parsed = parseMarkerComment(body);
     expect(parsed?.prNumber).toBe(7);

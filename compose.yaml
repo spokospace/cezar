@@ -100,7 +100,7 @@ services:
       # Host 3333 → container 3000. Dokploy/Traefik routes to the container
       # over the Docker network, so this bind is purely for debug
       # (`curl 127.0.0.1:3333/api/health` on the host).
-      - "127.0.0.1:3333:3000"
+      - "3333:3000"
     networks:
       - cezar
 
@@ -115,6 +115,13 @@ services:
     environment:
       CEZAR_RUNNER_URL: ${CEZAR_RUNNER_URL:-http://gui:3000}
       CEZAR_RUNNER_TOKEN: ${CEZAR_RUNNER_TOKEN}
+      # The default CEZAR_RUNNER_URL is the in-network `http://gui:3000` — that
+      # traffic never leaves the Docker bridge, so sending the runner token over
+      # http here is safe. Override to "0" only if you point the runner at a
+      # remote https:// URL and want the insecure-transport guard re-armed.
+      CEZAR_RUNNER_INHERIT_HOST_GITHUB: "1"        #
+      GITHUB_TOKEN: ${GITHUB_TOKEN}                #
+      CEZAR_RUNNER_ALLOW_INSECURE: ${CEZAR_RUNNER_ALLOW_INSECURE:-1}
     command:
       - "start"
       - "--kind"
@@ -122,7 +129,7 @@ services:
       - "--backends"
       - "claude-cli,codex-cli"
       - "--concurrency"
-      - "1"
+      - "2"
     volumes:
       # Persists `~/.claude` and `~/.codex` so the one-time interactive
       # login survives container restarts and rebuilds.
@@ -301,7 +308,7 @@ services:
     ports:
       # Debug-only host bind. Dokploy/Traefik routes to port 8000 over the
       # Docker network for the supabase.<yourdomain> domain.
-      - "127.0.0.1:54321:8000"
+      - "54321:8000"
     networks:
       - cezar
 

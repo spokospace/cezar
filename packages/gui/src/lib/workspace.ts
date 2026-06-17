@@ -1,5 +1,5 @@
 import { cache } from 'react';
-import { cookies } from 'next/headers';
+import { cookies, headers } from 'next/headers';
 import { createSupabaseServerClient } from './supabase/server';
 import type { Database, WorkspaceRole } from './supabase/types';
 
@@ -80,9 +80,16 @@ export const listWorkspaces = cache(async (): Promise<WorkspaceListItem[]> => {
 
 export async function setActiveWorkspace(workspaceId: string) {
   const cookieStore = await cookies();
+  // Gate `secure` on the actual external protocol, not NODE_ENV. A production
+  // container served over plain HTTP (e.g. direct `http://host:port`, no TLS
+  // proxy) would otherwise emit a `Secure` cookie the browser silently drops,
+  // so the workspace selection never persists. Proxies (Traefik/nginx/Caddy)
+  // set `x-forwarded-proto: https`, keeping the cookie Secure on real HTTPS
+  // deployments. Absent header → direct HTTP (or local dev) → not Secure.
+  const proto = (await headers()).get('x-forwarded-proto');
   cookieStore.set(WORKSPACE_COOKIE, workspaceId, {
     httpOnly: true,
-    secure: process.env.NODE_ENV === 'production',
+    secure: proto === 'https',
     sameSite: 'lax',
     path: '/',
     maxAge: 60 * 60 * 24 * 365,

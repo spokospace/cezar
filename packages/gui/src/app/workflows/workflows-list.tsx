@@ -4,8 +4,8 @@ import { useEffect, useState, useTransition } from 'react';
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import type { WorkspaceRole } from '@/lib/supabase/types';
-import { deleteFlow, listFlows, setFlowPaused, upsertFlow, type FlowSummary } from './actions';
-import { FLOW_TEMPLATES, type FlowTemplate } from './templates';
+import { deleteFlow, listFlows, setFlowPaused, syncFlowToTemplate, upsertFlow, type FlowSummary } from './actions';
+import { FLOW_TEMPLATES, displayTemplateVersions, flowTemplateStatus, type FlowTemplate } from './templates';
 import {
   PauseToggle,
   StatusBadge,
@@ -13,6 +13,7 @@ import {
   formatTokens,
   historyDotClass,
 } from './flow-card';
+import { RefreshIcon } from '@/components/icons';
 import { PageContainer } from '@/components/ui/page-container';
 import { Sheet } from '@/components/ui/sheet';
 import { cn } from '@/components/ui/cn';
@@ -49,7 +50,13 @@ export function WorkflowsList({ workspaceName, workspaceRole, initialFlows }: Pr
     if (creating) return;
     setCreating(true);
     const built = template.build();
-    const result = await upsertFlow({ name: built.name, steps: built.steps, triggers: built.triggers });
+    const result = await upsertFlow({
+      name: built.name,
+      steps: built.steps,
+      triggers: built.triggers,
+      templateId: template.id,
+      templateVersion: template.version,
+    });
     if (!result.ok) {
       setCreating(false);
       alert(`Create failed: ${result.error}`);
@@ -75,6 +82,24 @@ export function WorkflowsList({ workspaceName, workspaceRole, initialFlows }: Pr
       return;
     }
     setFlows((cur) => cur.filter((f) => f.id !== flow.id));
+  };
+
+  const sync = async (flow: FlowSummary) => {
+    const status = flowTemplateStatus(flow);
+    const versions = status ? ` (${displayTemplateVersions(status)})` : '';
+    if (
+      !confirm(
+        `Sync "${flow.name}" to its template${versions}?\n\n` +
+          'This overwrites the flow\'s steps and triggers with the template. Any manual edits will be lost.',
+      )
+    )
+      return;
+    const result = await syncFlowToTemplate(flow.id);
+    if (!result.ok) {
+      alert(`Sync failed: ${result.error}`);
+      return;
+    }
+    setFlows(await listFlows());
   };
 
   return (
@@ -106,6 +131,7 @@ export function WorkflowsList({ workspaceName, workspaceRole, initialFlows }: Pr
               canWrite={canWrite}
               onTogglePause={(p) => togglePause(flow, p)}
               onDelete={() => remove(flow)}
+              onSync={() => sync(flow)}
             />
           ))}
         </ul>
@@ -119,14 +145,17 @@ function WorkflowListItem({
   canWrite,
   onTogglePause,
   onDelete,
+  onSync,
 }: {
   flow: FlowSummary;
   canWrite: boolean;
   onTogglePause: (paused: boolean) => void;
   onDelete: () => void;
+  onSync: () => void;
 }) {
   const stepCount = flow.steps.length;
   const triggerText = flow.triggers.length === 0 ? 'Manual only' : describeTriggers(flow.triggers);
+  const tmpl = flowTemplateStatus(flow);
 
   return (
     <li className={cn('rounded-lg border bg-bg-elevated p-4', flow.paused ? 'border-border/60' : 'border-border')}>
@@ -143,6 +172,21 @@ function WorkflowListItem({
               <span className={cn('h-1.5 w-1.5 rounded-full', flow.paused ? 'bg-amber-400' : 'bg-emerald-400')} />
               {flow.paused ? 'Paused' : 'Active'}
             </span>
+            {tmpl && (
+              <span
+                title={
+                  tmpl.outdated
+                    ? `Template updated to v${tmpl.current} — Sync to apply`
+                    : `Up to date with template v${tmpl.current}`
+                }
+                className={cn(
+                  'inline-flex shrink-0 items-center rounded px-1.5 py-0.5 text-[10px] font-medium',
+                  tmpl.outdated ? 'bg-sky-500/15 text-sky-300' : 'bg-bg-subtle text-fg-muted',
+                )}
+              >
+                {tmpl.outdated ? `${displayTemplateVersions(tmpl)} update` : `v${tmpl.current}`}
+              </span>
+            )}
           </div>
           <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-0.5 text-xs text-fg-muted">
             <span>{stepCount} step{stepCount === 1 ? '' : 's'}</span>
@@ -153,6 +197,16 @@ function WorkflowListItem({
 
         {canWrite && (
           <div className="flex shrink-0 items-center gap-1.5">
+            {tmpl?.outdated && (
+              <button
+                onClick={onSync}
+                title={`Sync to template v${tmpl.current} (overwrites steps + triggers)`}
+                className="inline-flex h-9 items-center gap-1 rounded-md border border-sky-500/40 bg-sky-500/10 px-2.5 text-xs font-medium text-sky-300 hover:bg-sky-500/20"
+              >
+                <RefreshIcon width={13} height={13} />
+                Sync
+              </button>
+            )}
             <PauseToggle paused={flow.paused} onChange={onTogglePause} />
             <button
               onClick={onDelete}
@@ -242,7 +296,7 @@ function NewFlowMenu({ onPick, busy }: { onPick: (t: FlowTemplate) => void; busy
       </button>
 
       {open && !isMobile && (
-        <div className="absolute left-0 top-full z-popover mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-border bg-bg-elevated shadow-ambient">
+        <div className="absolute right-0 top-full z-popover mt-2 w-80 max-w-[calc(100vw-2rem)] overflow-hidden rounded-lg border border-border bg-bg-elevated shadow-ambient">
           <div className="border-b border-border px-3 py-2 text-[11px] font-semibold uppercase tracking-wide text-fg-muted">
             Start from a template
           </div>

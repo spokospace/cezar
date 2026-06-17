@@ -1,13 +1,13 @@
 /**
  * Sticky `cezar:pr-link` comment on an issue — a persistent breadcrumb that
- * records which PR Cezar opened for the issue. Survives across flow runs, so
+ * records which PR Koda opened for the issue. Survives across flow runs, so
  *
  *   - a verify step on a *later* run can see "PR #N is already open" and stop
  *     cleanly with NO_ACTION_NEEDED instead of re-running a fix the agent
  *     might hallucinate;
  *   - a review step whose in-memory blackboard lost the PR number can fall
  *     back to the marker;
- *   - an operator skimming the issue thread sees one canonical "Cezar opened
+ *   - an operator skimming the issue thread sees one canonical "Koda opened
  *     PR #N" line instead of a forest of per-step comments.
  *
  * Schema (one HTML comment + a one-line visible body):
@@ -20,7 +20,7 @@
  *   opened_at: 2026-05-25T04:01:00Z
  *   last_event_at: 2026-05-25T05:07:22Z
  *   -->
- *   🤖 Cezar opened **[PR #2050](https://github.com/o/r/pull/2050)** for this issue. Status: `changes-requested`.
+ *   🤖 Koda opened **[PR #2050](https://github.com/o/r/pull/2050)** for this issue. Status: `changes-requested`.
  *
  * The HTML block is the source of truth — the visible body is regenerated
  * from it on every update. `pr_state` is free-form (we don't enforce a fixed
@@ -73,7 +73,7 @@ export function formatMarkerComment(data: PrLinkData): string {
   if (data.branch) fields.push(`branch: ${data.branch}`);
   if (data.openedAt) fields.push(`opened_at: ${data.openedAt}`);
   if (data.lastEventAt) fields.push(`last_event_at: ${data.lastEventAt}`);
-  const visible = `🤖 Cezar opened **[PR #${data.prNumber}](${data.prUrl})** for this issue. Status: \`${data.prState}\`.`;
+  const visible = `🤖 Koda opened **[PR #${data.prNumber}](${data.prUrl})** for this issue. Status: \`${data.prState}\`.`;
   return `<!-- ${PR_LINK_MARKER_TAG}\n${fields.join('\n')}\n-->\n${visible}`;
 }
 

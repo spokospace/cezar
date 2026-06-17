@@ -12,6 +12,7 @@ import { createSupabaseAdminClient } from '@/lib/supabase/server';
 import { getActiveWorkspace } from '@/lib/workspace';
 import { loadWorkspaceConfig } from '@/lib/load-workspace-config';
 import { ensureRepoClone, withRepoLock } from '@/lib/repo-clone';
+import { findTemplateForFlow } from './templates';
 import type { Database } from '@/lib/supabase/types';
 
 /**
@@ -42,7 +43,14 @@ export interface FlowStep {
 
 export type FlowTrigger =
   | { kind: 'issue.opened' }
-  | { kind: 'issue.labeled'; label: string };
+  | { kind: 'issue.labeled'; label: string }
+  // PR-event triggers (native stage-chaining; replaces the per-repo
+  // koda-stage-bump GitHub Action). `titlePattern` is a case-insensitive
+  // substring matched against the merged/opened PR title — use the pipeline
+  // stage tag (e.g. `[2/5]`) so the next stage fires off the right PR. The
+  // flow runs on the issue linked in the PR body (`Closes #N` / `Refs #N`).
+  | { kind: 'pr.merged'; titlePattern?: string }
+  | { kind: 'pr.opened'; titlePattern?: string };
 
 export interface SkillSummary {
   name: string;
@@ -81,6 +89,10 @@ export interface FlowSummary {
   triggers: FlowTrigger[];
   paused: boolean;
   updatedAt: string;
+  /** FLOW_TEMPLATES id this flow was created from (null for hand-built flows). */
+  templateId: string | null;
+  /** Template version this flow is synced to (null ⇒ never recorded). */
+  templateVersion: number | null;
   /** Most recent workflow_runs row whose `workflow` matches `flow:<name>` — with per-step output snippets. */
   lastRun?: {
     id: string;
@@ -106,7 +118,7 @@ export async function listFlows(): Promise<FlowSummary[]> {
 
   const { data: rows, error } = await supabase
     .from('flows')
-    .select('id, name, steps, triggers, paused, updated_at')
+    .select('id, name, steps, triggers, paused, updated_at, template_id, template_version')
     .eq('workspace_id', workspace.id)
     .order('updated_at', { ascending: false });
   if (error || !rows) return [];
@@ -221,6 +233,8 @@ export async function listFlows(): Promise<FlowSummary[]> {
       triggers: parseTriggers(row.triggers),
       paused: row.paused,
       updatedAt: row.updated_at,
+      templateId: row.template_id,
+      templateVersion: row.template_version,
       lastRun: lastRuns.get(key),
       recentRuns: recentByWorkflow.get(key) ?? [],
       stats: statsByWorkflow.get(key) ?? { totalLast7d: 0, succeededLast7d: 0, avgTokens: 0 },
@@ -259,6 +273,9 @@ function parseTriggers(raw: unknown): FlowTrigger[] {
       if (obj.kind === 'issue.labeled' && typeof obj.label === 'string') {
         return { kind: 'issue.labeled', label: obj.label };
       }
+      const titlePattern = typeof obj.titlePattern === 'string' && obj.titlePattern ? obj.titlePattern : undefined;
+      if (obj.kind === 'pr.merged') return titlePattern ? { kind: 'pr.merged', titlePattern } : { kind: 'pr.merged' };
+      if (obj.kind === 'pr.opened') return titlePattern ? { kind: 'pr.opened', titlePattern } : { kind: 'pr.opened' };
       return null;
     })
     .filter((x): x is FlowTrigger => x !== null);
@@ -278,6 +295,9 @@ export async function upsertFlow(params: {
   steps: FlowStep[];
   triggers: FlowTrigger[];
   paused?: boolean;
+  /** Template provenance — set only when creating from / syncing to a template. Omitted on plain edits so existing provenance survives. */
+  templateId?: string | null;
+  templateVersion?: number | null;
 }): Promise<ActionResult<{ id: string }>> {
   const workspace = await getActiveWorkspace();
   if (!workspace) return { ok: false, error: 'no active workspace' };
@@ -292,6 +312,8 @@ export async function upsertFlow(params: {
     triggers: params.triggers as unknown as Database['public']['Tables']['flows']['Insert']['triggers'],
   };
   if (params.paused !== undefined) row.paused = params.paused;
+  if (params.templateId !== undefined) row.template_id = params.templateId;
+  if (params.templateVersion !== undefined) row.template_version = params.templateVersion;
 
   if (params.id) {
     const { error } = await supabase
@@ -342,6 +364,43 @@ export async function deleteFlow(id: string): Promise<ActionResult> {
   if (error) return { ok: false, error: error.message };
   revalidatePath('/workflows');
   return { ok: true };
+}
+
+/**
+ * Re-apply the flow's source template — overwrites `steps` + `triggers` from the
+ * template and stamps `template_id` + `template_version` to the current version.
+ * Preserves the flow's `name` and `paused` state. Manual edits to steps/triggers
+ * are overwritten (the UI confirms first). Resolves the template by stored
+ * `template_id`, falling back to a name match for pre-provenance flows.
+ */
+export async function syncFlowToTemplate(flowId: string): Promise<ActionResult> {
+  const workspace = await getActiveWorkspace();
+  if (!workspace) return { ok: false, error: 'no active workspace' };
+  if (workspace.role === 'viewer') return { ok: false, error: 'viewers cannot edit flows' };
+
+  const supabase = createSupabaseAdminClient();
+  const { data: flow, error: loadError } = await supabase
+    .from('flows')
+    .select('id, name, template_id')
+    .eq('id', flowId)
+    .eq('workspace_id', workspace.id)
+    .single();
+  if (loadError || !flow) return { ok: false, error: loadError?.message ?? 'flow not found' };
+
+  const template = findTemplateForFlow({ templateId: flow.template_id, name: flow.name });
+  if (!template) return { ok: false, error: 'no matching template to sync from' };
+
+  // Re-apply through upsertFlow so the auth guard, update, and revalidation stay
+  // single-sourced. `paused` is omitted → preserved; name is kept as-is.
+  const built = template.build();
+  return upsertFlow({
+    id: flowId,
+    name: flow.name,
+    steps: built.steps,
+    triggers: built.triggers,
+    templateId: template.id,
+    templateVersion: template.version,
+  });
 }
 
 export async function runFlowOnIssue(params: {

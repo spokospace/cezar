@@ -66,9 +66,9 @@ export function buildCiFollowupPrComment(
     ? fixReport.testCommandsRun.map(c => `- \`${c}\``).join('\n')
     : '_(none)_';
   const focus = input.attribution.suggestedFocus ? `\n**Focus:** ${input.attribution.suggestedFocus}` : '';
-  return `## 🤖 Cezar CI follow-up (attempt ${input.attemptIndex}/${input.attemptMax})
+  return `## 🤖 Koda CI follow-up (attempt ${input.attemptIndex}/${input.attemptMax})
 
-Cezar re-ran against the failing CI and pushed an adjustment.${focus}
+Koda re-ran against the failing CI and pushed an adjustment.${focus}
 
 **Targeted failing checks:** ${input.failedCheckNames.join(', ') || '_(none listed)_'}
 

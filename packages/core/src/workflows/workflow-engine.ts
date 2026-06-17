@@ -251,8 +251,8 @@ class LivingComment {
   private render(target: CommentTarget, started: boolean, finalOpts?: FinalOpts): string {
     const list = this.sections.get(target) ?? [];
     const header = target === 'pr'
-      ? `## 🤖 Cezar — automated work for #${this.issueNumber}`
-      : `## 🤖 Cezar autofix — ${finalOpts?.done ? 'done' : 'in progress'}`;
+      ? `## 🤖 Koda — automated work for #${this.issueNumber}`
+      : `## 🤖 Koda autofix — ${finalOpts?.done ? 'done' : 'in progress'}`;
     const lines: string[] = [header, '', `**Issue:** #${this.issueNumber} — ${this.title}`, ''];
     if (list.length === 0) {
       lines.push(started ? '_(no sections yet)_' : '_Starting…_');

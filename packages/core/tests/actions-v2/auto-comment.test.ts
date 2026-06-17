@@ -32,9 +32,9 @@ describe('buildAutoCommentBody', () => {
     expect(body).toContain('Classified as a bug with high confidence.');
     expect(body).toContain('- added label "bug" to #42');
     expect(body).toContain('- set priority/high on #42');
-    expect(body).toContain('🤖 *Cezar · auto-triage · claude-sonnet-4-6 · 1,234 in / 187 out*');
+    expect(body).toContain('🤖 *Koda · auto-triage · claude-sonnet-4-6 · 1,234 in / 187 out*');
     // No verbose framing.
-    expect(body).not.toContain('**Cezar');
+    expect(body).not.toContain('**Koda');
     expect(body).not.toContain('*Applied:*');
   });
 
@@ -86,7 +86,7 @@ describe('buildAutoCommentBody', () => {
       meta: { actionName: 'auto-triage' },
     });
 
-    expect(body).toContain('🤖 *Cezar · auto-triage*');
+    expect(body).toContain('🤖 *Koda · auto-triage*');
   });
 });
 
@@ -126,7 +126,7 @@ describe('actionPreviouslyCommented', () => {
   });
 
   it('matches a comment from the pre-minimal format (heading + audit footer)', () => {
-    const legacy = '**Cezar · auto-triage**\n\nClassified.\n\n---\n🤖 *Cezar · auto-triage · manual · claude-sonnet-4-6 · 2026-05-16T14:02:03.000Z*';
+    const legacy = '**Koda · auto-triage**\n\nClassified.\n\n---\n🤖 *Koda · auto-triage · manual · claude-sonnet-4-6 · 2026-05-16T14:02:03.000Z*';
     expect(actionPreviouslyCommented('auto-triage', [{ body: legacy }])).toBe(true);
   });
 

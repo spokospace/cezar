@@ -198,7 +198,23 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
             'Issue #{{input}}\n\n' +
             '— PREVIOUS STEP (rs-prd) wrote/confirmed —\n' +
             '{{previousOutput}}',
-          systemNotes: 'Na podstawie przygotowanej roadmapy przygotuj Issue w repozytorium.',
+          systemNotes:
+            'After writing the roadmap, open ONE GitHub tracking issue per slice from the ' +
+            'roadmap\'s `## Backlog Handoff` table (`gh issue create`).\n\n' +
+            'Each slice issue MUST:\n' +
+            '  • Title: `[<Roadmap ID>] <Suggested issue title>` — e.g. `[S-07] Filter ' +
+            'draft/private posts from public feed`. The `[S-NN]` / `[F-NN]` tag is the ' +
+            'slice\'s stable visual key; downstream PR titles re-use it so a human (and ' +
+            'GitHub search) can group an issue with all its PRs.\n' +
+            '  • Label `auto-plan` so stage `2. Plan a Slice` auto-fires. Bootstrap the ' +
+            'label once if missing: `gh label create auto-plan --color 0E8A16 || true`.\n' +
+            '  • Body: `Change ID: <change-id>`, the slice\'s PRD refs + acceptance ' +
+            'criteria, and a `## Next step` footer that names BOTH the skill command and ' +
+            'the Cezar workflow that runs it, e.g.:\n' +
+            '      ## Next step\n' +
+            '      Run `rs-plan <change-id>` — in Koda this fires automatically as ' +
+            'workflow **2. Plan a Slice** (trigger: label `auto-plan`); no manual run ' +
+            'needed when automation is on.',
         },
         {
           skill: 'open-pr',
@@ -206,7 +222,9 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
             'Issue #{{input}} — commit the roadmap + spec files written by the previous steps, ' +
             'push, and open a draft PR so the artifacts land on main.\n\n' +
             'The PR MUST include:\n' +
-            '  • Title: `roadmap: <one-line scope summary>`\n' +
+            '  • Title: `[1/5] roadmap: <one-line scope summary>` — the `[1/5]` tag marks ' +
+            'the pipeline stage. (This is the project-level spec PR — no `[S-NN]` slice ' +
+            'tag; the per-slice PRs in later stages carry one.)\n' +
             '  • Body: first line `Closes #{{input}}`, then 2–4 line summary, then a list ' +
             'of the slice issues opened by rs-roadmap (extract their `#N` numbers from the ' +
             'previous step output), then the list of files added/changed.\n\n' +
@@ -245,17 +263,24 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
             'and open a draft PR.\n\n' +
             'Extract the slice `change-id` from the previous step\'s output (it appears in ' +
             'the file paths `context/changes/<change-id>/plan.md` / `plan-brief.md`). ' +
-            'The PR MUST reference it explicitly:\n' +
-            '  • Title: `plan(<change-id>): <one-line slice summary>`\n' +
+            'Also read the slice\'s roadmap ID from the issue title — ' +
+            '`gh issue view {{input}} --json title` starts with `[S-NN]` (or `[F-NN]`); ' +
+            'use that tag as the title prefix (omit it if the title has none).\n' +
+            'The PR MUST reference the slice explicitly:\n' +
+            '  • Title: `[<S-NN>][2/5] plan: <one-line slice summary>` — slice tag + stage ' +
+            'tag (e.g. `[S-07][2/5] plan: filter draft posts from feed`). The `[2/5]` tag ' +
+            'is what auto-fires stage 3 on merge.\n' +
             '  • Body: first line `Change: <change-id>`, then `Refs #{{input}}` ' +
             '(NOT `Closes` — merging the plan PR must not auto-close the slice issue; ' +
             'the implementation PR will close it), then a 2–4 line summary of the plan, ' +
-            'then list the files added.\n\n' +
+            'then list the files added, then a `## Next step` footer: `Merge this PR → ' +
+            'Koda auto-fires workflow 3. Implement Slice on #{{input}}.`\n\n' +
             '— PREVIOUS STEP (rs-plan) said —\n' +
             '{{previousOutput}}',
         },
       ],
-      triggers: [],
+      // Stage 1 opens slice issues labeled `auto-plan`; that label fires this flow.
+      triggers: [{ kind: 'issue.labeled', label: 'auto-plan' }],
     }),
   },
   {
@@ -311,19 +336,27 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
             'Issue #{{input}} — push the implementation commits from the previous step ' +
             'and open a draft PR.\n\n' +
             'Extract the slice `change-id` from the previous step output (it appears in ' +
-            'every commit message: `feat(<change-id>): phase N — ...`).\n\n' +
+            'every commit message: `feat(<change-id>): phase N — ...`). Also read the ' +
+            'slice\'s roadmap ID from the issue title — `gh issue view {{input}} --json ' +
+            'title` starts with `[S-NN]` (or `[F-NN]`); use that tag as the title prefix ' +
+            '(omit it if the title has none).\n\n' +
             'The PR MUST include:\n' +
-            '  • Title: `feat(<change-id>): <one-line slice goal>`\n' +
+            '  • Title: `[<S-NN>][3/5] feat: <one-line slice goal>` — slice tag + stage ' +
+            'tag (e.g. `[S-07][3/5] feat: guard public feed against drafts`). The `[3/5]` ' +
+            'tag auto-fires stage 4 (review) on open and stage 5 (archive) on merge.\n' +
             '  • Body: first line `Change: <change-id>`, then `Closes #{{input}}`, then ' +
             'a 2–4 line summary of the implementation, then a bullet list of phases ' +
             '(`Phase N — <summary>`) extracted from the plan, then the list of files ' +
             'touched (excluding plan.md / change.md updates), then a separate line ' +
-            '`Automated checks: <N> passed` if any were run.\n\n' +
+            '`Automated checks: <N> passed` if any were run, then a `## Next step` ' +
+            'footer: `Opening this PR auto-runs workflow 4. Code Review; merging it ' +
+            'auto-fires 5. Archive Slice on #{{input}}.`\n\n' +
             '— PREVIOUS STEP (rs-implement) said —\n' +
             '{{previousOutput}}',
         },
       ],
-      triggers: [],
+      // Auto-fires when the stage-2 plan PR (`[2/5]`) is merged → implement.
+      triggers: [{ kind: 'pr.merged', titlePattern: '[2/5]' }],
     }),
   },
   {
@@ -448,7 +481,11 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
             '`===REVIEW===` … `===END REVIEW===` from the previous output and post it as a ' +
             'single comment on PR #{{previousPullRequestNumber}} via ' +
             '`gh pr comment <N> --body-file <tempfile>` (write the block to a temp file ' +
-            'first; do NOT inline a long body with quotes).\n\n' +
+            'first; do NOT inline a long body with quotes). Prepend the comment body with ' +
+            'one header line `**[4/5] review · <S-NN>**` so the pipeline stage is obvious ' +
+            'on the PR thread — read `<S-NN>` from the issue title (`gh issue view ' +
+            '{{input}} --json title`, it starts with `[S-NN]`; drop the `· <S-NN>` part ' +
+            'if the title has no such tag).\n\n' +
             'Then read the `## Verdict: <X>` line inside the block and map to the ' +
             '`cezar:pr-link` marker state — emit ONE of these on its own final line:\n' +
             '  PR_STATE=approved           ← `Verdict: APPROVED`\n' +
@@ -459,7 +496,8 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
             'a PR number. Do NOT edit any files.',
         },
       ],
-      triggers: [],
+      // Auto-fires when the stage-3 implementation PR (`[3/5]`) is OPENED → review.
+      triggers: [{ kind: 'pr.opened', titlePattern: '[3/5]' }],
     }),
   },
   {
@@ -516,8 +554,12 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
           argsTemplate:
             'Issue #{{input}} — push the archive commit from the previous step and open ' +
             'a draft PR.\n\n' +
+            'Read the slice\'s roadmap ID from the issue title — `gh issue view {{input}} ' +
+            '--json title` starts with `[S-NN]` (or `[F-NN]`); use that tag as the title ' +
+            'prefix (omit it if the title has none).\n\n' +
             'The PR MUST include:\n' +
-            '  • Title: `chore(archive): close <change-id>`\n' +
+            '  • Title: `[<S-NN>][5/5] archive: <change-id>` — slice tag + stage tag ' +
+            '(e.g. `[S-07][5/5] archive: filter-draft-posts`).\n' +
             '  • Body: first line `Change: <change-id>`, then `Refs #{{input}}` (NOT ' +
             '`Closes` — the slice issue is already closed by the implementation PR), ' +
             'then a one-line summary: "Move context/changes/<change-id>/ to ' +
@@ -527,7 +569,8 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
             '{{previousOutput}}',
         },
       ],
-      triggers: [],
+      // Auto-fires when the stage-3 implementation PR (`[3/5]`) is MERGED → archive.
+      triggers: [{ kind: 'pr.merged', titlePattern: '[3/5]' }],
     }),
   },
 ];

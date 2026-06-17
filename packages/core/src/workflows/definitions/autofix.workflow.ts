@@ -388,7 +388,7 @@ const openPrStep: WorkflowStep<AutofixBlackboard> = {
     const v = ctx.blackboard.verdict;
     if (!rc || !fr || !v) throw new Error('open-pr ran without root cause / fix report / verdict on the blackboard');
     return {
-      title: `fix: ${normalizeTitle(ctx.issue.title)} (#${ctx.issue.number})`,
+      title: `[autofix] fix: ${normalizeTitle(ctx.issue.title)} (#${ctx.issue.number})`,
       body: buildPrBody(ctx.issue.number, rc, fr, v),
     };
   },

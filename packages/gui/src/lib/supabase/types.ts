@@ -308,7 +308,7 @@ export interface Database {
           name: string;
           /** Array of `{ skill: string; argsTemplate: string; stopChainIfContains?: string }`. */
           steps: Json;
-          /** Array of trigger objects — `{ kind: 'issue.opened' } | { kind: 'issue.labeled', label: string }`. */
+          /** Array of trigger objects — `{ kind: 'issue.opened' } | { kind: 'issue.labeled', label: string } | { kind: 'pr.merged' | 'pr.opened', titlePattern?: string }`. */
           triggers: Json;
           /** Paused flows skip webhook auto-triggers but stay manually runnable. */
           paused: boolean;

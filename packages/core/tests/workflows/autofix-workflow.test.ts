@@ -134,7 +134,7 @@ describe('autofixWorkflow (engine)', () => {
     // pushed + PR opened with the fix title
     expect(github.pushed).toHaveLength(1);
     expect(github.prsOpened).toHaveLength(1);
-    expect(github.prsOpened[0].title).toMatch(/^fix: Password reset broken/);
+    expect(github.prsOpened[0].title).toMatch(/^\[autofix\] fix: Password reset broken/);
     // Issue gets: (1) the living-comment shell (id 2000), (2) the sticky
     // `cezar:pr-link` marker after open-pr (id 2002). PR gets one shell
     // comment (id 2001) which is later edited with the summary.

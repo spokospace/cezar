@@ -17,8 +17,10 @@ export const runtime = 'nodejs';
  *   - `check_run` (completed/failure): no-op — the ci-watch/ci-attribute/ci-fix
  *     crons already drive the CI follow-up loop (it needs an attribution seed
  *     they produce). TODO(phase-5): convert that to webhook-driven jobs.
- *   - `pull_request`: no-op — the issue-match cron handles PR↔issue linking.
- *     TODO(phase-5).
+ *   - `pull_request`: upsert into `pull_requests`; on `opened` / `closed&merged`
+ *     also fire native stage-chaining — enqueue flows whose `pr.opened` /
+ *     `pr.merged` trigger matches the PR title's stage tag, run on the issue
+ *     linked in the PR body. (Replaces the per-repo `koda-stage-bump` Action.)
  *   - `installation` / `installation_repositories`: best-effort record the
  *     installation id on the matching workspace(s).
  *   - `ping` → `{ ok: true }`. Anything else → `{ ignored: true }`.
@@ -166,6 +168,8 @@ interface WebhookPullRequest {
   title: string;
   body: string | null;
   state: string;
+  /** Present on `pull_request.closed` — true only when the PR was merged (not just closed). */
+  merged?: boolean;
   draft?: boolean;
   user?: { login: string } | null;
   html_url: string;
@@ -523,11 +527,25 @@ async function handlePullRequest(admin: SupabaseAdmin, payload: WebhookPayload, 
   const workspaces = await resolveWorkspaces(admin, payload, repo, event);
   if (workspaces.length === 0) return NextResponse.json({ ok: true, ignored: 'no matching workspace' });
 
+  const repoSlug = `${repo.owner.login}/${repo.name}`;
   const labels = Array.isArray(pr.labels)
     ? pr.labels.map((l) => l?.name).filter((n): n is string => typeof n === 'string' && n.length > 0)
     : [];
 
+  // Native stage-chaining: a PR opening (→ review stage) or merging (→ next
+  // build stage) can fire the next flow directly, keyed off the PR title's
+  // stage tag and the issue linked in the PR body. This replaces the per-repo
+  // `koda-stage-bump.yml` GitHub Action — no label round-trip, no GitHub API
+  // write from the webhook. Only `opened` and `closed&merged` are actionable.
+  const prEventKind: 'pr.opened' | 'pr.merged' | null =
+    action === 'opened' ? 'pr.opened' : action === 'closed' && pr.merged === true ? 'pr.merged' : null;
+  // The linked issue is workspace-agnostic — parse the PR body once here, not
+  // once per workspace inside the loop. A slice flow needs an issue to run on,
+  // so a PR with no `Closes #N` / `Refs #N` skips chaining entirely.
+  const linkedIssue = prEventKind ? extractLinkedIssue(pr.body) : null;
+
   let upserts = 0;
+  let flowsEnqueued = 0;
   for (const ws of workspaces) {
     const { error } = await admin.from('pull_requests').upsert(
       {
@@ -553,9 +571,109 @@ async function handlePullRequest(admin: SupabaseAdmin, payload: WebhookPayload, 
       continue;
     }
     upserts++;
+
+    if (prEventKind && linkedIssue != null) {
+      flowsEnqueued += await enqueueFlowsForPrEvent(admin, {
+        workspaceId: ws.id,
+        repoSlug,
+        prTitle: pr.title,
+        linkedIssue,
+        eventKind: prEventKind,
+      });
+    }
   }
 
-  return NextResponse.json({ ok: true, upserts, workspaces: workspaces.length });
+  return NextResponse.json({ ok: true, upserts, flowsEnqueued, workspaces: workspaces.length });
+}
+
+/** Extract the first issue number linked from a PR body (`Closes #N` / `Refs #N` / `Fixes #N`). */
+function extractLinkedIssue(body: string | null): number | null {
+  if (!body) return null;
+  const m = body.match(/\b(?:close[sd]?|fix(?:e[sd])?|resolve[sd]?|refs?)\s+#(\d+)/i);
+  return m ? Number(m[1]) : null;
+}
+
+/** Case-insensitive substring match of a PR title against a trigger's optional `titlePattern`. */
+function titleMatchesPattern(title: string, pattern: unknown): boolean {
+  if (typeof pattern !== 'string' || pattern.length === 0) return true;
+  return title.toLowerCase().includes(pattern.toLowerCase());
+}
+
+/**
+ * For a `pull_request.opened` / `.merged` event, find flows in `workspaceId`
+ * whose `triggers` include a matching `pr.opened` / `pr.merged` kind (and whose
+ * optional `titlePattern` substring-matches the PR title), and enqueue one
+ * `kind='flow'` job per match — running on `linkedIssue` (the issue resolved
+ * from the PR body by the caller). Dedupes against an in-flight job for the
+ * same flow+issue.
+ */
+async function enqueueFlowsForPrEvent(
+  admin: SupabaseAdmin,
+  args: {
+    workspaceId: string;
+    repoSlug: string;
+    prTitle: string;
+    linkedIssue: number;
+    eventKind: 'pr.opened' | 'pr.merged';
+  },
+): Promise<number> {
+  const { linkedIssue } = args;
+
+  const { data: flows } = await admin
+    .from('flows')
+    .select('id, name, triggers, paused')
+    .eq('workspace_id', args.workspaceId)
+    .eq('paused', false);
+  if (!flows || flows.length === 0) return 0;
+
+  let enqueued = 0;
+  for (const flow of flows) {
+    const triggers = Array.isArray(flow.triggers) ? (flow.triggers as Array<Record<string, unknown>>) : [];
+    const matches = triggers.some(
+      (t) => t && typeof t === 'object' && t.kind === args.eventKind && titleMatchesPattern(args.prTitle, t.titlePattern),
+    );
+    if (!matches) continue;
+
+    // Dedupe: don't double-enqueue this flow for the same linked issue while
+    // one's already in flight.
+    const { data: open } = await admin
+      .from('jobs')
+      .select('id, payload')
+      .eq('workspace_id', args.workspaceId)
+      .eq('kind', 'flow')
+      .eq('issue_number', linkedIssue)
+      .in('status', ['queued', 'claimed', 'running']);
+    const alreadyForThisFlow = (open ?? []).some((row) => {
+      const p = (row.payload ?? {}) as { flowId?: string };
+      return p.flowId === flow.id;
+    });
+    if (alreadyForThisFlow) continue;
+
+    const { error } = await admin.from('jobs').insert({
+      workspace_id: args.workspaceId,
+      repo: args.repoSlug,
+      kind: 'flow',
+      issue_number: linkedIssue,
+      pr_number: null,
+      priority: 5,
+      status: 'queued',
+      max_attempts: 1,
+      payload: {
+        trigger: 'webhook-pr',
+        event: args.eventKind,
+        flowId: flow.id,
+        flowInput: String(linkedIssue),
+      },
+    });
+    if (error) {
+      if (!isUniqueViolation(error)) {
+        console.error(`[github-webhook] flow '${flow.name}' PR-event enqueue failed:`, error.message);
+      }
+      continue;
+    }
+    enqueued++;
+  }
+  return enqueued;
 }
 
 // ─── installation ───────────────────────────────────────────────────────────

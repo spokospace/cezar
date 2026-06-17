@@ -752,6 +752,26 @@ function TriggersPanel({
     onChange(triggers.filter((t) => !(t.kind === 'issue.labeled' && t.label === label)));
   };
 
+  const prTrigger = (kind: 'pr.merged' | 'pr.opened') =>
+    triggers.find((t): t is Extract<FlowTrigger, { kind: 'pr.merged' | 'pr.opened' }> => t.kind === kind);
+  const setPr = (kind: 'pr.merged' | 'pr.opened', enabled: boolean, titlePattern?: string) => {
+    const rest = triggers.filter((t) => t.kind !== kind);
+    if (!enabled) {
+      onChange(rest);
+      return;
+    }
+    const tp = (titlePattern ?? '').trim();
+    const trig: FlowTrigger =
+      kind === 'pr.merged'
+        ? tp
+          ? { kind: 'pr.merged', titlePattern: tp }
+          : { kind: 'pr.merged' }
+        : tp
+          ? { kind: 'pr.opened', titlePattern: tp }
+          : { kind: 'pr.opened' };
+    onChange([...rest, trig]);
+  };
+
   return (
     <details className="mt-3 rounded-md border border-border/60 bg-bg-subtle/40">
       <summary className="cursor-pointer select-none px-3 py-2 text-[11px] font-medium uppercase tracking-wide text-fg-muted">
@@ -819,8 +839,41 @@ function TriggersPanel({
             )}
           </div>
         </div>
+        {(['pr.merged', 'pr.opened'] as const).map((kind) => {
+          const t = prTrigger(kind);
+          const verb = kind === 'pr.merged' ? 'merged' : 'opened';
+          return (
+            <div key={kind}>
+              <label className="flex items-center gap-2 text-sm text-fg">
+                <input
+                  type="checkbox"
+                  checked={!!t}
+                  onChange={(e) => setPr(kind, e.target.checked, t?.titlePattern)}
+                  disabled={!canWrite}
+                  className="h-4 w-4 rounded border-border bg-bg-subtle accent-accent"
+                />
+                A pull request is <strong className="font-semibold">{verb}</strong>
+              </label>
+              {t && (
+                <div className="ml-6 mt-1 flex flex-wrap items-center gap-1.5">
+                  <span className="text-[11px] text-fg-muted">with title containing</span>
+                  <input
+                    type="text"
+                    value={t.titlePattern ?? ''}
+                    onChange={(e) => setPr(kind, true, e.target.value)}
+                    placeholder="[2/5]"
+                    disabled={!canWrite}
+                    className="w-full rounded-md border border-border bg-bg-subtle px-2 py-1 font-mono text-base text-fg focus:border-accent/50 focus:outline-none sm:w-28 lg:text-[11px]"
+                  />
+                  <span className="text-[11px] text-fg-muted/60">(blank = any PR)</span>
+                </div>
+              )}
+            </div>
+          );
+        })}
         <p className="text-[11px] text-fg-muted">
           Triggers fire via the GitHub App webhook. The dispatcher dedupes against in-flight jobs for the same flow+issue.
+          PR triggers run the flow on the issue linked in the PR body (<span className="font-mono">Closes #N</span> / <span className="font-mono">Refs #N</span>).
         </p>
       </div>
     </details>
@@ -834,6 +887,10 @@ export function describeTriggers(triggers: FlowTrigger[]): string {
     .filter((t): t is { kind: 'issue.labeled'; label: string } => t.kind === 'issue.labeled')
     .map((t) => `:${t.label}`);
   if (labels.length > 0) parts.push(`label ${labels.join(', ')}`);
+  const prMerged = triggers.find((t): t is { kind: 'pr.merged'; titlePattern?: string } => t.kind === 'pr.merged');
+  if (prMerged) parts.push(`PR merged${prMerged.titlePattern ? ` ${prMerged.titlePattern}` : ''}`);
+  const prOpened = triggers.find((t): t is { kind: 'pr.opened'; titlePattern?: string } => t.kind === 'pr.opened');
+  if (prOpened) parts.push(`PR opened${prOpened.titlePattern ? ` ${prOpened.titlePattern}` : ''}`);
   return parts.join(' · ');
 }
 

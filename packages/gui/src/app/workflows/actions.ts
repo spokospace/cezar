@@ -42,7 +42,14 @@ export interface FlowStep {
 
 export type FlowTrigger =
   | { kind: 'issue.opened' }
-  | { kind: 'issue.labeled'; label: string };
+  | { kind: 'issue.labeled'; label: string }
+  // PR-event triggers (native stage-chaining; replaces the per-repo
+  // koda-stage-bump GitHub Action). `titlePattern` is a case-insensitive
+  // substring matched against the merged/opened PR title — use the pipeline
+  // stage tag (e.g. `[2/5]`) so the next stage fires off the right PR. The
+  // flow runs on the issue linked in the PR body (`Closes #N` / `Refs #N`).
+  | { kind: 'pr.merged'; titlePattern?: string }
+  | { kind: 'pr.opened'; titlePattern?: string };
 
 export interface SkillSummary {
   name: string;
@@ -259,6 +266,9 @@ function parseTriggers(raw: unknown): FlowTrigger[] {
       if (obj.kind === 'issue.labeled' && typeof obj.label === 'string') {
         return { kind: 'issue.labeled', label: obj.label };
       }
+      const titlePattern = typeof obj.titlePattern === 'string' && obj.titlePattern ? obj.titlePattern : undefined;
+      if (obj.kind === 'pr.merged') return titlePattern ? { kind: 'pr.merged', titlePattern } : { kind: 'pr.merged' };
+      if (obj.kind === 'pr.opened') return titlePattern ? { kind: 'pr.opened', titlePattern } : { kind: 'pr.opened' };
       return null;
     })
     .filter((x): x is FlowTrigger => x !== null);

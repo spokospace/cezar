@@ -5,10 +5,11 @@ End-to-end recipe for building a feature in a target repo using the
 steps. Five named workflows chain a tracking issue → specs → roadmap → slice
 issues → planned slices → implemented slices → reviewed code → archived slices.
 
-> **Status of this guide.** The pipeline works today end-to-end with a mix of
-> manual steps and label-driven auto-triggers. Section
-> [Future automation](#future-automation) tracks what's needed to make the
-> remaining `pull_request.merged` transitions auto-fire without a GitHub Action.
+> **Status of this guide.** The pipeline works today end-to-end. Stage-to-stage
+> chaining is **native** — merging a stage's PR auto-fires the next stage via
+> the webhook receiver's `pr.merged` / `pr.opened` flow triggers (no target-repo
+> GitHub Action). The only manual steps left are the human merge gates. See
+> [Native stage-chaining](#native-stage-chaining).
 
 ## Table of contents
 
@@ -24,7 +25,7 @@ issues → planned slices → implemented slices → reviewed code → archived 
 10. [Tokens / budget](#tokens--budget)
 11. [Auto-trigger chaining (today)](#auto-trigger-chaining-today)
 12. [GitHub App + webhook setup](#github-app--webhook-setup)
-13. [GitHub Action: stage-bump on PR merge](#github-action-stage-bump-on-pr-merge)
+13. [Native stage-chaining](#native-stage-chaining)
 14. [Future automation](#future-automation)
 15. [Troubleshooting](#troubleshooting)
 16. [File locations](#file-locations)
@@ -47,8 +48,8 @@ issues → planned slices → implemented slices → reviewed code → archived 
    ┌──────────────────────────┐
    │ 1. Spec → RoadMap        │   reads:    issue body
    │ (rs-init + rs-prd +      │   writes:   context/foundation/{tech-stack,prd,roadmap}.md
-   │  rs-roadmap + open-pr)   │   creates:  PR with the artifacts
-   └──────────┬───────────────┘   creates:  N slice issues (#41, #42, …)
+   │  rs-roadmap + open-pr)   │   creates:  PR `[1/5] roadmap: …`
+   └──────────┬───────────────┘   creates:  N slice issues `[S-NN] …` +label auto-plan
               │
               ▼  👤 merge spec PR ─────────────────► main now has roadmap.md
               │
@@ -56,7 +57,7 @@ issues → planned slices → implemented slices → reviewed code → archived 
    ┌──────────────────────────┐
    │ 2. Plan a Slice          │   reads:    issue body, roadmap.md, tech-stack.md, ADRs
    │ (rs-plan + open-pr)      │   writes:   context/changes/<change-id>/{plan,plan-brief,change}.md
-   └──────────┬───────────────┘   creates:  PR `plan(<change-id>): …` (Refs #41)
+   └──────────┬───────────────┘   creates:  PR `[S-NN][2/5] plan: …` (Refs #41)
               │
               ▼  👤 merge plan PR ─────────────────► main now has plan.md
               │
@@ -64,7 +65,7 @@ issues → planned slices → implemented slices → reviewed code → archived 
    ┌──────────────────────────┐
    │ 3. Implement Slice       │   reads:    plan.md, change.md, tech-stack.md, lessons.md
    │ (rs-implement + open-pr) │   writes:   src/… (per-phase commits) + Progress in plan.md
-   └──────────┬───────────────┘   creates:  PR `feat(<change-id>): …` (Closes #41)
+   └──────────┬───────────────┘   creates:  PR `[S-NN][3/5] feat: …` (Closes #41)
               │
               ▼  (no merge yet)
               │
@@ -80,7 +81,7 @@ issues → planned slices → implemented slices → reviewed code → archived 
    │ 5. Archive Slice         │   reads:    closed slice issue, change.md
    │ (rs-archive + open-pr)   │   writes:   git mv changes/<id> → archive/<created>-<id>
    └──────────┬───────────────┘   updates:  roadmap.md (slice → done)
-              │                   creates:  PR `chore(archive): close <change-id>` (Refs #41)
+              │                   creates:  PR `[S-NN][5/5] archive: <change-id>` (Refs #41)
               ▼  👤 merge archive PR ──────────────► slice fully closed
 ```
 
@@ -121,9 +122,10 @@ Each subsection answers: **What do I do? What does the workflow do? What lands?*
   (`context/prd/prd.md`).
 - **Step 3 — rs-roadmap**: derives N atomic vertical slices and writes
   `context/foundation/roadmap.md`. **Also** opens one GitHub issue per slice
-  (the agent calls `gh issue create` for each slice).
+  (the agent calls `gh issue create` for each slice), each titled
+  `[S-NN] <outcome>` and labeled `auto-plan`.
 - **Step 4 — open-pr**: commits all generated files and opens one draft PR
-  titled `roadmap: <scope summary>`. Body lists the slice issues opened in
+  titled `[1/5] roadmap: <scope summary>`. Body lists the slice issues opened in
   step 3.
 
 **Lands on merge:**
@@ -152,9 +154,9 @@ criteria, "Next step: Run rs-plan…" footer.
   NOT doing"), `plan-brief.md`, `change.md` (with `status: planned`). Ends with
   `Status: ready` or `Status: blocked` if something needed is missing.
 - **Step 2 — open-pr**: commits + pushes + opens draft PR
-  `plan(<change-id>): <summary>`. Body has `Change: <change-id>`, **`Refs #N`**
-  (not `Closes` — leaves the slice issue OPEN for the next stage), short
-  summary, file list.
+  `[S-NN][2/5] plan: <summary>` (the `[S-NN]` slice tag is read from the issue
+  title). Body has `Change: <change-id>`, **`Refs #N`** (not `Closes` — leaves
+  the slice issue OPEN for the next stage), short summary, file list.
 
 **Lands on merge:**
 - `context/changes/<change-id>/plan.md`
@@ -177,7 +179,7 @@ criteria, "Next step: Run rs-plan…" footer.
   Final step: stamp `change.md` with `status: implemented`, commit
   `chore(<change-id>): mark implemented`.
 - **Step 2 — open-pr**: pushes, opens draft PR
-  `feat(<change-id>): <slice goal>`. Body has `Change: <change-id>`,
+  `[S-NN][3/5] feat: <slice goal>`. Body has `Change: <change-id>`,
   **`Closes #N`** (this PR is the one that closes the slice on merge), phase
   list, file list, `Automated checks: N passed`.
 
@@ -227,9 +229,9 @@ criteria, "Next step: Run rs-plan…" footer.
   `git mv context/changes/<change-id> context/archive/<created>-<change-id>`.
   Best-effort: in `roadmap.md`, flips the slice status to `done` and appends an
   entry under `## Done`. One commit: `chore(archive): close <change-id>`.
-- **Step 2 — open-pr**: opens PR `chore(archive): close <change-id>`. Body
-  has `Refs #N` (issue already closed), summary of moved files, roadmap update
-  status.
+- **Step 2 — open-pr**: opens PR `[S-NN][5/5] archive: <change-id>`. Body
+  has `Change: <change-id>`, `Refs #N` (issue already closed), summary of moved
+  files, roadmap update status.
 
 **Lands on merge:** archived slice folder + closed roadmap row.
 
@@ -260,11 +262,11 @@ design: a human confirms the artifact is good before the next agent acts on it.
 
 | # | Gate                                | Why it's a gate                                                                                                                  |
 | - | ----------------------------------- | -------------------------------------------------------------------------------------------------------------------------------- |
-| 0 | **Pick a tracking issue**           | Decide which problem/feature to start. Open an issue or label an existing one to trigger spec-to-roadmap (manual or auto-label). |
+| 0 | **Pick a tracking issue**           | Decide which problem/feature to start. Open or pick a tracking issue and run `1. Spec → RoadMap` on it (manual — this is the pipeline's entry point). |
 | 1 | **Merge spec-to-roadmap PR**        | Review the generated `roadmap.md` + `tech-stack.md` + `prd.md` before slicing into N issues drives downstream work for weeks.    |
 | 2 | **Merge plan-a-slice PR**           | Review the slice's `plan.md` (phases, decisions, scope, "What we are NOT doing") before the agent commits to code.               |
 | 3 | **Merge implement-slice PR**        | Code review the actual implementation diff. Optionally use the `code-review` workflow to draft the review for you.               |
-| 4 | **Decide when to archive**          | Run Archive Slice on the closed slice issue once you're sure the implementation is settled. Some teams batch this monthly.       |
+| 4 | **(auto) Archive fires on merge**   | Merging the implementation PR (gate 3) auto-fires `5. Archive Slice` via the `pr.merged [3/5]` trigger. To archive on your own cadence instead, drop that trigger and run the flow manually.  |
 | 5 | **Merge archive-slice PR**          | Confirm the `git mv` to `context/archive/` + roadmap closure update. Lightweight gate, often a fast approve.                     |
 
 Why these can't be auto-merged:
@@ -400,65 +402,54 @@ When a step throws `token budget exceeded`, raise the ceiling and re-run.
 
 ---
 
-## Auto-trigger chaining (today)
+## Auto-trigger chaining
 
-Koda's webhook receiver (`POST /api/github/webhook`) supports **two** trigger
-kinds today (see `webhook/route.ts:301-306`):
+Koda's webhook receiver (`POST /api/github/webhook`) supports **four** trigger
+kinds (`FlowTrigger` in `workflows/actions.ts`):
 
 - `issue.opened` — fires when an issue is created.
 - `issue.labeled` — fires when a specific label is added.
+- `pr.opened` — fires when a PR is opened; optional `titlePattern` (substring).
+- `pr.merged` — fires when a PR is closed **and merged**; optional `titlePattern`.
 
-Chain workflows by having each one's `open-pr` step (or a dedicated final
-step) add the label that triggers the next workflow.
+The PR triggers run the matched flow **on the issue linked in the PR body**
+(`Closes #N` / `Refs #N`). The PR title's stage tag (`[2/5]`, `[3/5]`, …) is
+the `titlePattern`. This is the native stage-chaining — **no per-repo GitHub
+Action, no label round-trip between build stages** (see
+[Native stage-chaining](#native-stage-chaining)).
+
+The 5 rs-pipeline templates ship with these triggers pre-wired:
 
 ```
-[tracking issue + label "auto-roadmap"]
+[tracking issue]  →  run "1. Spec → RoadMap" (manual — you pick the tracking issue)
+            │  → creates N slice issues, each titled [S-NN] … + label "auto-plan"
+            ▼  (auto: issue.labeled "auto-plan")
+2. Plan a Slice       → opens plan PR  [S-NN][2/5] plan: …   (Refs #N)
             │
-            ▼
-1. Spec → RoadMap     trigger: issue.labeled "auto-roadmap"
-                      → creates slice issues with label "auto-plan"
+            ▼  ← HUMAN: merge plan PR
+            ▼  (auto: pr.merged titlePattern "[2/5]")
+3. Implement Slice    → opens code PR  [S-NN][3/5] feat: …   (Closes #N)
+            ├──────────▼  (auto: pr.opened titlePattern "[3/5]")
+            │     4. Code Review (PR)  → posts review comment
             │
-            ▼  (auto)
-2. Plan a Slice       trigger: issue.labeled "auto-plan"
-                      → opens plan PR; removes "auto-plan"
-            │
-            ▼  ← HUMAN: merge plan PR + add label "auto-implement"
-3. Implement Slice    trigger: issue.labeled "auto-implement"
-                      → opens code PR; adds label "auto-review"
-            │
-            ▼  (auto)
-4. Code Review (PR)   trigger: issue.labeled "auto-review"
-                      → posts review comment; removes "auto-review"
-            │
-            ▼  ← HUMAN: merge code PR + add label "auto-archive"
-5. Archive Slice      trigger: issue.labeled "auto-archive"
-                      → opens archive PR
+            ▼  ← HUMAN: merge code PR  → #N auto-closes
+            ▼  (auto: pr.merged titlePattern "[3/5]")
+5. Archive Slice      → opens archive PR  [S-NN][5/5] archive: …
             │
             ▼  ← HUMAN: merge archive PR
         [slice fully archived]
 ```
 
-The `pull_request.merged` event is NOT in the supported trigger set today
-(see [Future automation](#future-automation)). The "merge → next label" hop
-is currently either manual or runs from a GitHub Action you add to the target
-repo — see [GitHub Action: stage-bump on PR merge](#github-action-stage-bump-on-pr-merge).
-
-To get auto-triggers working you need:
+To get auto-triggers working you need only:
 
 1. `GITHUB_APP_WEBHOOK_SECRET` set in Koda env so `/api/github/webhook`
    accepts events (otherwise it returns 503).
 2. A public HTTPS URL reachable from GitHub. Locally: tunnel via ngrok or
    cloudflared. Hosted: just the deployed URL.
-3. The labels (`auto-roadmap`, `auto-plan`, `auto-implement`, `auto-review`,
-   `auto-archive`) created in the target repo:
-   ```bash
-   for lbl in auto-roadmap auto-plan auto-implement auto-review auto-archive; do
-     gh label create "$lbl" --repo OWNER/REPO --color "0E8A16" || true
-   done
-   ```
-4. Each workflow's `triggers` field set in `templates.ts` (already done for
-   the standalone `triage-and-label` and `on-label-fix` templates — copy the
-   pattern for the rs-pipeline templates as needed).
+
+That's it — no labels to pre-create (stage 1 bootstraps `auto-plan` itself) and
+no workflow file in the target repo. The human gates stay: you still decide
+when to merge each PR; merging is what advances the pipeline.
 
 ---
 
@@ -524,77 +515,38 @@ restart — re-paste it each time. Hosted deployments don't have this problem.
 
 ---
 
-## GitHub Action: stage-bump on PR merge
+## Native stage-chaining
 
-Until Koda supports `pull_request.merged` triggers natively
-([Future automation](#future-automation)), use a GitHub Action in the target
-repo to bump the slice issue's stage label automatically on PR merge.
+Stage-to-stage chaining is **native to Koda** — no GitHub Action in the target
+repo. The webhook receiver (`packages/gui/src/app/api/github/webhook/route.ts`)
+handles `pull_request` events directly: on `opened` or `closed&merged` it calls
+`enqueueFlowsForPrEvent`, which
 
-Drop this at `.github/workflows/koda-stage-bump.yml` in the target repo:
+1. extracts the linked issue from the PR body (`Closes #N` / `Refs #N`),
+2. matches flows whose `triggers` include `pr.opened` / `pr.merged` with a
+   `titlePattern` that substring-matches the PR title (the stage tag, e.g.
+   `[2/5]`),
+3. enqueues the next flow as a `kind='flow'` job running on the linked issue.
 
-```yaml
-name: Koda — bump slice stage on PR merge
+No labels round-trip between build stages, no per-token GitHub API write from the
+webhook, and the same dedup guards as the issue path (`webhook_deliveries` for
+replays + the `jobs_flow_open_uniq` partial index for concurrent deliveries).
 
-on:
-  pull_request:
-    types: [closed]
+Wiring (already set on the 5 rs-pipeline templates in `templates.ts`):
 
-permissions:
-  issues: write
-  pull-requests: read
+| Transition | Trigger on the next stage's flow |
+| ---------- | -------------------------------- |
+| 1 → 2 (slice issues created) | `issue.labeled` `auto-plan` (stage 1 labels them) |
+| 2 → 3 (plan PR merged)       | `pr.merged` `titlePattern: "[2/5]"` |
+| 3 → 4 (impl PR opened)       | `pr.opened` `titlePattern: "[3/5]"` |
+| 3 → 5 (impl PR merged)       | `pr.merged` `titlePattern: "[3/5]"` |
+| 4 → —                        | terminal (review posts a comment) |
 
-jobs:
-  bump:
-    if: github.event.pull_request.merged == true
-    runs-on: ubuntu-latest
-    steps:
-      - name: Resolve linked slice issue
-        id: resolve
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          BODY: ${{ github.event.pull_request.body }}
-          TITLE: ${{ github.event.pull_request.title }}
-        run: |
-          # PR body must contain "Refs #N" or "Closes #N"
-          issue=$(printf "%s" "$BODY" | grep -oE '(Refs|Closes) #[0-9]+' | head -1 | grep -oE '[0-9]+' || true)
-          if [ -z "$issue" ]; then
-            echo "no linked slice issue in PR body — skipping"
-            exit 0
-          fi
-          echo "issue=$issue" >> "$GITHUB_OUTPUT"
-          # Decide next-stage label by PR title prefix
-          case "$TITLE" in
-            roadmap*)            echo "label=auto-plan"     >> "$GITHUB_OUTPUT" ;;
-            plan*)               echo "label=auto-implement">> "$GITHUB_OUTPUT" ;;
-            feat*)               echo "label=auto-archive"  >> "$GITHUB_OUTPUT" ;;
-            chore\(archive\)*)   echo "label="              >> "$GITHUB_OUTPUT" ;;  # archive merged → nothing to do
-            *)                   echo "label="              >> "$GITHUB_OUTPUT" ;;
-          esac
-      - name: Apply next-stage label
-        if: steps.resolve.outputs.label != ''
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-        run: |
-          gh issue edit ${{ steps.resolve.outputs.issue }} --repo "$REPO" \
-            --add-label "${{ steps.resolve.outputs.label }}"
-```
-
-How it works:
-
-- Action fires on every PR `closed` event but only if `merged === true`.
-- Reads PR body for the linked issue (`Refs #N` or `Closes #N`).
-- Maps PR title prefix → next-stage label:
-  - `roadmap: …`        → `auto-plan` (slice issues are already labeled by
-    spec-to-roadmap; this is the fallback for retroactive label drops)
-  - `plan(<id>): …`     → `auto-implement`
-  - `feat(<id>): …`     → `auto-archive`
-  - `chore(archive)…`   → nothing (end of chain)
-- Applies the label on the linked issue. Koda's webhook receives
-  `issues.labeled`, matches the trigger, enqueues the next flow.
-
-Combined with Koda's `auto-roadmap` and the in-workflow label cleanup steps,
-this closes the loop end-to-end — only human merges are left.
+> **Legacy:** earlier revisions of this doc shipped a copy-paste
+> `koda-stage-bump.yml` GitHub Action that mapped PR-title prefixes to
+> next-stage labels. It's removed — the native triggers above supersede it. If
+> you dropped that file into a target repo, delete it (it keys off the old
+> `roadmap*`/`plan*`/`feat*` title prefixes, which the `[n/5]` tags replace).
 
 ---
 
@@ -602,40 +554,30 @@ this closes the loop end-to-end — only human merges are left.
 
 What the pipeline can reach without changes to Koda core, and what's blocked.
 
-### Achievable today (no Koda changes)
+### Shipped
 
-- ✅ **Auto-fire `2. Plan a Slice`** when spec-to-roadmap creates slice issues
-  with `auto-plan` label (already works via `issue.labeled` trigger).
-- ✅ **Auto-fire `4. Code Review (PR)`** when implement-slice's last step
-  adds `auto-review` label.
-- ✅ **Stage-bump on PR merge** via the GitHub Action above. After it's
-  installed, `2→3` and `3→5` transitions also auto-fire.
+- ✅ **Auto-fire `2. Plan a Slice`** — stage 1 opens slice issues with the
+  `auto-plan` label; the `issue.labeled` trigger fires the plan flow.
+- ✅ **Stage-chaining on PR open/merge** — native `pr.opened` / `pr.merged`
+  flow triggers in the webhook receiver drive `2→3`, `3→4` and `3→5` with no
+  target-repo GitHub Action. See [Native stage-chaining](#native-stage-chaining).
 
 ### Blocked on Koda core changes
 
-These would simplify the pipeline by removing the need for the target-repo
-GitHub Action.
+#### 1. `pull_request` webhook triggers — ✅ DONE
 
-#### 1. `pull_request.closed` webhook trigger
+Shipped. `enqueueFlowsForPrEvent` in
+`packages/gui/src/app/api/github/webhook/route.ts` matches the `pr.merged` /
+`pr.opened` `FlowTrigger` kinds (optional `titlePattern` against the PR title's
+stage tag) and enqueues the next flow on the issue linked in the PR body. The
+per-repo `koda-stage-bump.yml` Action is removed.
 
-Koda's webhook handler today only enqueues flow jobs on `issues.opened` and
-`issues.labeled` (`webhook/route.ts:299-306`). PR events are received but
-only used for the `pull_requests` table upsert (`route.ts:507-553`).
-
-**To add:** extend `enqueueFlowsForIssueEvent` (or a sibling
-`enqueueFlowsForPrEvent`) to match a new trigger kind `pull_request.merged`.
-Look up the PR's linked slice issue (from `Refs #N` / `Closes #N` in body),
-match flows whose `triggers` include `{ kind: 'pull_request.merged', titlePattern: 'plan(*' }`,
-enqueue.
-
-After this, the GitHub Action becomes optional — the stage bump lives in
-Koda's own templates as additional triggers.
-
-**Files to touch:**
-- `packages/gui/src/app/api/github/webhook/route.ts` (handler)
-- `packages/gui/src/app/workflows/templates.ts` (new trigger usage)
-- `packages/gui/src/app/workflows/[id]/workflow-editor.tsx` (trigger picker UI)
-- `packages/gui/src/lib/supabase/types.ts` (FlowTrigger type)
+**Where it landed:**
+- `packages/gui/src/app/api/github/webhook/route.ts` (`enqueueFlowsForPrEvent`)
+- `packages/gui/src/app/workflows/actions.ts` (`FlowTrigger` kinds)
+- `packages/gui/src/app/workflows/templates.ts` (triggers on the 5 templates)
+- `packages/gui/src/app/workflows/flow-card.tsx` (trigger picker UI)
+- `packages/gui/src/lib/supabase/types.ts` (triggers column doc)
 
 #### 2. `check_run.completed` failing trigger for auto-fix re-runs
 

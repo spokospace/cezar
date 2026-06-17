@@ -312,13 +312,22 @@ export interface Database {
           triggers: Json;
           /** Paused flows skip webhook auto-triggers but stay manually runnable. */
           paused: boolean;
+          /** FLOW_TEMPLATES id this flow was created from (null for hand-built / pre-provenance flows). */
+          template_id: string | null;
+          /** Template `version` this flow is synced to (null ⇒ treated as 0 ⇒ outdated). */
+          template_version: number | null;
           created_at: string;
           updated_at: string;
         };
-        Insert: Omit<Database['public']['Tables']['flows']['Row'], 'id' | 'triggers' | 'paused' | 'created_at' | 'updated_at'> & {
+        Insert: Omit<
+          Database['public']['Tables']['flows']['Row'],
+          'id' | 'triggers' | 'paused' | 'template_id' | 'template_version' | 'created_at' | 'updated_at'
+        > & {
           id?: string;
           triggers?: Json;
           paused?: boolean;
+          template_id?: string | null;
+          template_version?: number | null;
           created_at?: string;
           updated_at?: string;
         };

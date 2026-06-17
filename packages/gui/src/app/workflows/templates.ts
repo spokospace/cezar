@@ -120,6 +120,12 @@ export interface FlowTemplate {
   label: string;
   /** One-line description shown next to the label in the dropdown. */
   description: string;
+  /**
+   * Bump this whenever the template's `steps` / `triggers` change. Flows created
+   * from this template record the version they were synced to; when this number
+   * is higher, `/workflows` shows an "update available" badge + a Sync button.
+   */
+  version: number;
   build: () => {
     name: string;
     steps: FlowStep[];
@@ -130,6 +136,7 @@ export interface FlowTemplate {
 export const FLOW_TEMPLATES: FlowTemplate[] = [
   {
     id: 'blank',
+    version: 1,
     label: 'Blank flow',
     description: 'Start from scratch.',
     build: () => ({
@@ -140,6 +147,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   },
   {
     id: 'fix-and-review',
+    version: 1,
     label: 'Fix → Review PR (5 steps)',
     description: 'Decomposed autofix: verify → analyze → fix → open PR → review. Each step gets its own token budget.',
     build: () => ({
@@ -150,6 +158,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   },
   {
     id: 'triage-and-label',
+    version: 1,
     label: 'Triage → Label',
     description: 'Read an incoming issue and apply triage labels. Stops cleanly if no action is needed.',
     build: () => ({
@@ -166,6 +175,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   },
   {
     id: 'on-label-fix',
+    version: 1,
     label: 'Label trigger → Fix (5 steps)',
     description: 'Auto-fix any issue that gets the `auto-fix` label, using the decomposed verify → analyze → fix → open PR → review pipeline.',
     build: () => ({
@@ -176,6 +186,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   },
   {
     id: 'spec-to-roadmap',
+    version: 1,
     label: '1. Spec → RoadMap',
     description: 'rs-init → rs-prd → rs-roadmap. The roadmap step also opens a tracking Issue in the repo.',
     build: () => ({
@@ -237,6 +248,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   },
   {
     id: 'plan-a-slice',
+    version: 1,
     label: '2. Plan a Slice',
     description: 'rs-plan dla pojedynczego slice z roadmapy → open PR z planem.',
     build: () => ({
@@ -285,6 +297,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   },
   {
     id: 'implement-slice',
+    version: 1,
     label: '3. Implement Slice',
     description: 'rs-implement on a slice issue — reads plan.md from main, implements phase-by-phase (one commit per phase), opens code PR.',
     build: () => ({
@@ -361,6 +374,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   },
   {
     id: 'code-review',
+    version: 1,
     label: '4. Code Review (PR)',
     description: 'rs-impl_review methodology adapted for PR review — 6 dimensions, severity/impact split, verdict. Posts a single structured review comment + sets PR state.',
     build: () => ({
@@ -502,6 +516,7 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
   },
   {
     id: 'archive-slice',
+    version: 1,
     label: '5. Archive Slice',
     description: 'rs-archive after the slice is merged — moves the change folder into context/archive/, stamps change.md, closes the roadmap slice, opens a chore PR.',
     build: () => ({
@@ -574,3 +589,39 @@ export const FLOW_TEMPLATES: FlowTemplate[] = [
     }),
   },
 ];
+
+/**
+ * Resolve the template a flow was created from. Prefers the stored `templateId`;
+ * falls back to matching the name the template produces — so flows created
+ * before provenance existed still surface a version badge + Sync (the id gets
+ * pinned on the first Sync).
+ */
+export function findTemplateForFlow(flow: { templateId?: string | null; name: string }): FlowTemplate | undefined {
+  if (flow.templateId) {
+    const byId = FLOW_TEMPLATES.find((t) => t.id === flow.templateId);
+    if (byId) return byId;
+  }
+  return FLOW_TEMPLATES.find((t) => t.build().name === flow.name);
+}
+
+export interface FlowTemplateStatus {
+  template: FlowTemplate;
+  /** Current in-code template version. */
+  current: number;
+  /** Version this flow is synced to (0 when never recorded). */
+  installed: number;
+  /** True when the template has advanced past the flow's installed version. */
+  outdated: boolean;
+}
+
+/** Template/version status for a flow, or null when it maps to no template. */
+export function flowTemplateStatus(flow: {
+  templateId?: string | null;
+  templateVersion?: number | null;
+  name: string;
+}): FlowTemplateStatus | null {
+  const template = findTemplateForFlow(flow);
+  if (!template) return null;
+  const installed = flow.templateVersion ?? 0;
+  return { template, current: template.version, installed, outdated: template.version > installed };
+}
